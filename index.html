@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PGN → GIF</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>♞</text></svg>" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header>
+    <h1>♞ PGN → GIF</h1>
+    <p>브라우저에서 바로 만듭니다. PGN은 서버로 전송되지 않습니다.</p>
+  </header>
+
+  <main>
+    <section class="panel" id="pgn-panel">
+      <div class="row between">
+        <h2>1. PGN</h2>
+        <div class="row gap">
+          <button class="ghost" data-sample="plain">예시 (기본)</button>
+          <button class="ghost" data-sample="annotated">예시 (eval·글리프)</button>
+        </div>
+      </div>
+      <textarea id="pgn" spellcheck="false" placeholder="PGN을 붙여넣으세요"></textarea>
+      <p id="pgn-status" class="status"></p>
+    </section>
+
+    <section class="panel" id="preview-panel">
+      <h2>2. 미리보기 · 구간 선택</h2>
+      <div class="preview-wrap"><canvas id="preview"></canvas></div>
+      <div class="row gap center">
+        <button id="btn-prev" class="ghost" title="이전 수">◀</button>
+        <button id="btn-play" class="primary">▶ 구간 재생</button>
+        <button id="btn-next" class="ghost" title="다음 수">▶</button>
+      </div>
+      <input type="range" id="scrub" min="0" max="0" value="0" />
+      <p class="status" id="frame-info"></p>
+      <div class="row gap center wrap">
+        <button id="btn-set-start" class="ghost">여기를 시작으로</button>
+        <button id="btn-set-end" class="ghost">여기를 끝으로</button>
+      </div>
+      <div id="moves" class="moves" aria-label="수 목록"></div>
+    </section>
+
+    <section class="panel" id="options-panel">
+      <h2>3. 옵션</h2>
+      <div class="grid">
+        <label>시작 (ply) <input type="number" id="start" min="1" value="1" /></label>
+        <label>끝 (ply) <input type="number" id="end" min="1" value="1" /></label>
+        <label>보드 크기 (px) <input type="number" id="size" min="200" max="900" step="40" value="480" /></label>
+        <label>시점
+          <select id="orientation"><option value="white">백</option><option value="black">흑</option></select>
+        </label>
+        <label>기본 속도 (ms) <input type="number" id="delay" min="20" step="50" value="800" /></label>
+        <label>첫 화면 대기 (ms) <input type="number" id="first-delay" min="20" step="100" value="800" /></label>
+        <label>마지막 화면 대기 (ms) <input type="number" id="end-delay" min="20" step="100" value="2500" /></label>
+        <label>eval 바
+          <select id="eval-bar"><option value="auto">자동 (eval 있을 때)</option><option value="on">항상</option><option value="off">끄기</option></select>
+        </label>
+      </div>
+      <div class="row gap wrap">
+        <label class="check"><input type="checkbox" id="show-glyph" checked /> ?, !! 등 표시</label>
+        <label class="check"><input type="checkbox" id="show-coords" checked /> 좌표</label>
+      </div>
+
+      <h3>구간별 속도</h3>
+      <p class="hint">ply 범위마다 프레임 간격(ms)을 지정합니다. 겹치면 위에 있는 구간이 우선합니다.</p>
+      <div id="segments"></div>
+      <button id="btn-add-seg" class="ghost">+ 구간 추가</button>
+
+      <h3>글리프 커스텀 이미지</h3>
+      <p class="hint">투명 PNG 권장. 지정하지 않은 글리프는 기본 배지를 씁니다.</p>
+      <div id="glyph-images" class="glyph-grid"></div>
+    </section>
+
+    <section class="panel" id="export-panel">
+      <h2>4. GIF 만들기</h2>
+      <div class="row gap center wrap">
+        <button id="btn-make" class="primary big">GIF 생성</button>
+        <progress id="progress" max="1" value="0" hidden></progress>
+      </div>
+      <p class="status" id="make-status"></p>
+      <div id="result" hidden>
+        <img id="result-img" alt="생성된 GIF" />
+        <a id="download" class="button primary" download="chess.gif">GIF 다운로드</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    기물: cburnett (GPLv2+ / CC BY-SA 3.0) · 파싱: chess.js · 인코딩: gifenc
+  </footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
