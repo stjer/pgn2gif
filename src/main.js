@@ -9,7 +9,8 @@ const el = Object.fromEntries(
   ['pgn', 'pgn-status', 'preview', 'btn-prev', 'btn-play', 'btn-next', 'scrub', 'frame-info',
    'btn-set-start', 'btn-set-end', 'moves', 'start', 'end', 'size', 'orientation', 'delay',
    'first-delay', 'end-delay', 'eval-bar', 'show-glyph', 'show-coords', 'segments', 'btn-add-seg',
-   'glyph-images', 'btn-make', 'progress', 'make-status', 'result', 'result-img', 'download']
+    'glyph-images', 'btn-make', 'progress', 'make-status', 'result', 'result-img', 'download',
+    'glyph-select', 'btn-set-glyph']
     .map((id) => [id, $(id)]),
 );
 
@@ -174,6 +175,12 @@ el.moves.addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (b) { stopPlay(); setCur(+b.dataset.ply); }
 });
+el['btn-set-glyph'].addEventListener('click', () => {
+  if (!parsed || cur === 0) return;
+  parsed.states[cur].glyph = el['glyph-select'].value || null;
+  buildMoves();
+  renderPreview();
+});
 el.scrub.addEventListener('input', () => { stopPlay(); setCur(+el.scrub.value); });
 el['btn-prev'].addEventListener('click', () => { stopPlay(); setCur(cur - 1); });
 el['btn-next'].addEventListener('click', () => { stopPlay(); setCur(cur + 1); });
@@ -193,6 +200,14 @@ el['btn-set-end'].addEventListener('click', () => {
 });
 for (const id of ['start', 'end', 'delay', 'first-delay', 'end-delay']) {
   el[id].addEventListener('input', () => parsed && renderPreview());
+  if (id.includes('delay')) {
+    el[id].min = '100';
+    el[id].step = '100';
+    el[id].addEventListener('change', () => {
+      el[id].value = Math.max(100, Math.round(int(el[id].value, 100) / 100) * 100);
+      parsed && renderPreview();
+    });
+  }
 }
 for (const id of ['size', 'orientation', 'eval-bar', 'show-glyph', 'show-coords']) {
   el[id].addEventListener('input', () => parsed && renderPreview());
@@ -206,9 +221,14 @@ function renderSegments() {
     row.className = 'seg';
     const mk = (key) => {
       const i = document.createElement('input');
-      i.type = 'number'; i.min = key === 'ms' ? 20 : 1; i.value = seg[key];
-      i.step = key === 'ms' ? 50 : 1;
+      i.type = 'number'; i.min = key === 'ms' ? 100 : 1; i.value = seg[key];
+      i.step = key === 'ms' ? 100 : 1;
       i.addEventListener('input', () => { seg[key] = int(i.value, seg[key]); parsed && renderPreview(); });
+      if (key === 'ms') i.addEventListener('change', () => {
+        seg.ms = Math.max(100, Math.round(int(i.value, 100) / 100) * 100);
+        i.value = seg.ms;
+        parsed && renderPreview();
+      });
       return i;
     };
     const tilde = document.createElement('span'); tilde.textContent = '~';

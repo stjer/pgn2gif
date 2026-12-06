@@ -40,6 +40,14 @@
         <button id="btn-set-start" class="ghost">여기를 시작으로</button>
         <button id="btn-set-end" class="ghost">여기를 끝으로</button>
       </div>
+      <div class="row gap wrap annotation-tools">
+        <label for="glyph-select">선택한 수에 기호</label>
+        <select id="glyph-select">
+          <option value="">기호 없음</option><option>!!</option><option>!</option>
+          <option>!?</option><option>?!</option><option>?</option><option>??</option>
+        </select>
+        <button id="btn-set-glyph" class="ghost">기호 적용</button>
+      </div>
       <div id="moves" class="moves" aria-label="수 목록"></div>
     </section>
 
@@ -52,9 +60,9 @@
         <label>시점
           <select id="orientation"><option value="white">백</option><option value="black">흑</option></select>
         </label>
-        <label>기본 속도 (ms) <input type="number" id="delay" min="20" step="50" value="800" /></label>
-        <label>첫 화면 대기 (ms) <input type="number" id="first-delay" min="20" step="100" value="800" /></label>
-        <label>마지막 화면 대기 (ms) <input type="number" id="end-delay" min="20" step="100" value="2500" /></label>
+        <label>기본 속도 (ms) <input type="number" id="delay" min="100" step="100" value="800" /></label>
+        <label>첫 화면 대기 (ms) <input type="number" id="first-delay" min="100" step="100" value="800" /></label>
+        <label>마지막 화면 대기 (ms) <input type="number" id="end-delay" min="100" step="100" value="2500" /></label>
         <label>eval 바
           <select id="eval-bar"><option value="auto">자동 (eval 있을 때)</option><option value="on">항상</option><option value="off">끄기</option></select>
         </label>
