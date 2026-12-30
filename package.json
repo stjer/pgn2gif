@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "chess.js": "^1.0.0",
-    "gifenc": "^1.0.3"
+    "gifenc": "^1.0.3",
+    "gifuct-js": "2.1.2",
+    "mediabunny": "1.66.8"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^0.1.60",

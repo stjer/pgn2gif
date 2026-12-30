@@ -6,8 +6,13 @@ export const GLYPH_COLOR = {
 };
 export const GLYPH_LIST = ['!!', '!', '!?', '?!', '?', '??'];
 
-const LIGHT = '#f0d9b5';
-const DARK = '#b58863';
+export const THEMES = [
+  ['우드', '#f0d9b5', '#b58863'],
+  ['그린', '#eeeed2', '#779556'],
+  ['블루', '#dee8ed', '#6385a4'],
+  ['라일락', '#ede5f4', '#9578ae'],
+  ['그레이', '#e8e9e9', '#82888b'],
+];
 const FONT = 'bold {s}px "DejaVu Sans", "Segoe UI", Arial, sans-serif';
 const font = (s) => FONT.replace('{s}', Math.round(s));
 
@@ -87,6 +92,8 @@ function drawEvalBar(ctx, w, size, ev, whiteBottom) {
  */
 export function drawFrame(ctx, state, opt, assets) {
   const { size, showBar } = opt;
+  const LIGHT = opt.light ?? THEMES[0][1];
+  const DARK = opt.dark ?? THEMES[0][2];
   const whiteBottom = opt.orientation !== 'black';
   const s = size / 8;
   const bw = showBar ? barWidth(size) : 0;

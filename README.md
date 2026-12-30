@@ -7,6 +7,12 @@ PGN을 붙여넣으면 브라우저에서 바로 체스 GIF를 만들어 줍니�
 - 구간별 속도 (ply 범위별 ms), 첫/마지막 화면 대기 시간
 - `[%eval ...]` 코멘트가 있으면 eval 바 표시 (메이트 `#n` 포함, 흑 시점이면 뒤집힘)
 - `? ?? ! !! ?! !?` (SAN 접미사 및 NAG `$1`~`$6`)를 움직인 기물 위 배지로 표시, 글리프별 커스텀 이미지 업로드
+- 체스판 5가지 테마와 밝은/어두운 칸의 직접 선택
+- Stockfish 19 Lite가 기기 안에서 장면별 평가와 추천 수 분석 (엔진 약 1.8MB)
+- 선택한 수부터 끝 수까지 자막, PNG/JPEG/WebP 또는 움직이는 GIF를 넣고 미리보기에서 드래그해 위치 조절
+- 애니메이션 GIF는 원래 속도로 움직이고, 보드와 합쳐서 GIF·MP4·WebM으로 저장
+
+분석과 미디어 처리는 브라우저에서 실행하며 PGN과 이미지 파일은 서버로 보내지 않습니다. 테마·분석·자막·이미지는 새로고침하면 초기화됩니다. 이미지 20MB, GIF 1,000장면, GIF 출력 1,500프레임, 동영상 출력 12,000프레임까지 지원합니다.
 
 ## 개발
 ```bash
@@ -27,8 +33,14 @@ npm run build    # dist/ 생성
 | `src/pgn.js` | PGN 토크나이저 + chess.js로 수 적용, eval/글리프 추출 |
 | `src/render.js` | Canvas 2D 렌더링 (보드, 기물, 하이라이트, eval 바, 배지) |
 | `src/gif.js` | gifenc 인코딩, 구간별 delay 계산 |
+| `src/media.js` | 애니메이션 이미지와 장면 시간축 구성, 장면 합성 |
+| `src/layers.js` | 자막·이미지 편집과 위치 조정 |
+| `src/engine.js` | Stockfish 로컬 분석 worker |
+| `src/video.js` | MP4/WebM 인코딩 |
 | `src/main.js` | UI 로직 |
 | `src/pieces.js` | cburnett 기물 SVG |
+
+Stockfish.js는 GPLv3로 배포합니다. 경량 엔진 파일과 전체 라이선스는 `public/engine/` 및 `public/stockfish-license.txt`에 포함합니다. 기물 세트 cburnett은 GPLv2+ / CC BY-SA 3.0입니다. 공개 배포 시 두 라이선스와 출처 표기를 함께 유지하세요.
 
 ## 라이선스 유의
 기물 세트 cburnett은 GPLv2+ / CC BY-SA 3.0 입니다. 공개 배포 시 출처 표기를 유지하거나 다른 기물 세트로 교체하세요.
