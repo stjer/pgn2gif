@@ -3,23 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PGN → GIF</title>
+  <title>PGN → GIF · 체스 기보 영상 편집기</title>
+  <meta name="description" content="기기에서 체스 기보를 분석하고 테마, 이미지, 자막을 넣어 GIF와 동영상으로 저장하세요." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>♞</text></svg>" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <header>
-    <h1>♞ PGN → GIF</h1>
-    <p>브라우저에서 바로 만듭니다. PGN은 서버로 전송되지 않습니다.</p>
+    <h1><span class="knight" aria-hidden="true">♞</span> PGN → GIF</h1>
+    <p><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>기보 분석과 영상 제작은 이 기기에서만 진행돼요.</p>
   </header>
 
-  <main>
+    <main>
+    <a class="skip-link" href="#preview-panel">기보 미리보기로 이동</a>
     <section class="panel" id="pgn-panel">
       <div class="row between">
-        <h2>1. PGN</h2>
+        <h2><label for="pgn">PGN 기보</label></h2>
         <div class="row gap">
-          <button class="ghost" data-sample="plain">예시 (기본)</button>
-          <button class="ghost" data-sample="annotated">예시 (eval·글리프)</button>
+          <button class="ghost" data-sample="plain">기본 예시</button>
+          <button class="ghost" data-sample="annotated">해설 예시</button>
         </div>
       </div>
       <textarea id="pgn" spellcheck="false" placeholder="PGN을 붙여넣으세요"></textarea>
@@ -27,20 +29,20 @@
     </section>
 
     <section class="panel" id="preview-panel">
-      <h2>2. 미리보기 · 구간 선택</h2>
+      <div class="row between panel-head"><h2>미리보기</h2><span id="position"></span></div>
       <div class="preview-wrap"><canvas id="preview"></canvas></div>
       <div class="row gap center">
         <button id="btn-prev" class="ghost" title="이전 수">◀</button>
         <button id="btn-play" class="primary">▶ 구간 재생</button>
         <button id="btn-next" class="ghost" title="다음 수">▶</button>
       </div>
-      <input type="range" id="scrub" min="0" max="0" value="0" />
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="장면 이동" />
       <p class="status" id="frame-info"></p>
       <div class="row gap center wrap">
         <button id="btn-set-start" class="ghost">여기를 시작으로</button>
         <button id="btn-set-end" class="ghost">여기를 끝으로</button>
       </div>
-      <div class="row gap wrap annotation-tools">
+      <div class="row gap center wrap annotation-tools">
         <label for="glyph-select">선택한 수에 기호</label>
         <select id="glyph-select">
           <option value="">기호 없음</option><option>!!</option><option>!</option>
@@ -52,7 +54,17 @@
     </section>
 
     <section class="panel" id="options-panel">
-      <h2>3. 옵션</h2>
+      <nav class="tools" aria-label="편집 도구">
+        <button aria-pressed="true" data-panel="board-tools"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/><path fill="currentColor" d="M4 4h8v8H4zm8 8h8v8h-8z"/></svg>보드·재생</button>
+        <button aria-pressed="false" data-panel="layer-tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>자막·이미지</button>
+        <button aria-pressed="false" data-panel="engine-tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m6 10V5m6 14v-6m5 6V3"/></svg>엔진 분석</button>
+      </nav>
+      <div id="board-tools" class="tool-pane">
+      <div class="row between theme-title"><h2>보드 테마</h2>
+        <div class="row gap colors"><label>밝은 칸<input type="color" id="light" value="#f0d9b5" /></label><label>어두운 칸<input type="color" id="dark" value="#b58863" /></label></div>
+      </div>
+      <div id="themes" role="group" aria-label="테마 선택"></div>
+      <h3>재생 설정</h3>
       <div class="grid">
         <label>시작 (ply) <input type="number" id="start" min="1" value="1" /></label>
         <label>끝 (ply) <input type="number" id="end" min="1" value="1" /></label>
@@ -63,41 +75,82 @@
         <label>기본 속도 (ms) <input type="number" id="delay" min="100" step="100" value="800" /></label>
         <label>첫 화면 대기 (ms) <input type="number" id="first-delay" min="100" step="100" value="800" /></label>
         <label>마지막 화면 대기 (ms) <input type="number" id="end-delay" min="100" step="100" value="2500" /></label>
-        <label>eval 바
-          <select id="eval-bar"><option value="auto">자동 (eval 있을 때)</option><option value="on">항상</option><option value="off">끄기</option></select>
+        <label>평가 막대
+          <select id="eval-bar"><option value="auto">평가가 있을 때</option><option value="on">항상 표시</option><option value="off">끄기</option></select>
         </label>
       </div>
       <div class="row gap wrap">
-        <label class="check"><input type="checkbox" id="show-glyph" checked /> ?, !! 등 표시</label>
-        <label class="check"><input type="checkbox" id="show-coords" checked /> 좌표</label>
+        <label class="check"><input type="checkbox" id="show-glyph" checked /> 수 기호 표시</label>
+        <label class="check"><input type="checkbox" id="show-coords" checked /> 좌표 표시</label>
       </div>
 
       <h3>구간별 속도</h3>
-      <p class="hint">ply 범위마다 프레임 간격(ms)을 지정합니다. 겹치면 위에 있는 구간이 우선합니다.</p>
+      <p class="hint">구간이 겹치면 위에 있는 설정을 먼저 적용해요.</p>
       <div id="segments"></div>
       <button id="btn-add-seg" class="ghost">+ 구간 추가</button>
 
-      <h3>글리프 커스텀 이미지</h3>
-      <p class="hint">투명 PNG 권장. 지정하지 않은 글리프는 기본 배지를 씁니다.</p>
+      <h3>수 기호 이미지</h3>
+      <p class="hint">기호별로 이미지나 움직이는 GIF를 넣을 수 있어요.</p>
       <div id="glyph-images" class="glyph-grid"></div>
+      <p id="glyph-error" role="alert"></p>
+      </div>
+      <div id="layer-tools" class="tool-pane" hidden>
+        <h2>장면 꾸미기</h2>
+        <p class="hint">시작할 수를 고르고 자막이나 이미지를 추가하세요. 미리보기에서 끌어 위치를 옮길 수 있어요.</p>
+        <div class="grid add-layer"><button id="add-text">＋ 자막</button><button id="add-image">＋ 이미지·GIF</button></div>
+        <input type="file" hidden id="layer-file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="장면에 넣을 이미지" />
+        <p role="status" id="layer-status"></p>
+        <div id="layer-list"></div>
+        <div id="layer-edit" hidden>
+          <label id="caption-wrap">자막 내용<textarea id="caption" rows="2" maxlength="240" placeholder="자막을 입력하세요"></textarea></label>
+          <div class="grid">
+            <label>시작 장면 (ply)<input type="number" id="layer-from" min="0" /></label>
+            <label>끝 장면 (ply)<input type="number" id="layer-to" min="0" /></label>
+          </div>
+          <div class="row gap layer-range"><button id="layer-current">이 장면만</button><button id="layer-rest">마지막까지</button></div>
+          <label><span id="scale-label">크기</span><input type="range" min="1" max="100" id="layer-scale" /></label>
+          <div class="grid">
+            <label>가로 위치 (%)<input id="layer-x" type="number" min="0" max="100" /></label>
+            <label>세로 위치 (%)<input id="layer-y" type="number" min="0" max="100" /></label>
+          </div>
+          <div id="text-style" class="row gap colors"><label>글자색<input id="text-color" type="color" /></label><label class="check"><input id="text-bg" type="checkbox" /> 어두운 배경</label></div>
+          <div class="row between layer-actions"><button id="layer-front">맨 앞으로</button><button id="layer-delete">삭제</button></div>
+        </div>
+      </div>
+      <div id="engine-tools" class="tool-pane" hidden>
+        <h2>Stockfish 19 Lite</h2>
+        <p class="hint">기보를 전송하지 않고 이 기기에서 분석해요. 깊이가 높을수록 시간이 더 걸려요.</p>
+        <label>분석 깊이<select id="depth"><option value="8">8 · 빠르게</option><option value="12" selected>12 · 기본</option><option value="16">16 · 깊게</option></select></label>
+        <div class="grid engine-buttons"><button id="analyze-one">현재 장면 분석</button><button class="primary" id="analyze-range">선택 구간 분석</button></div>
+        <progress hidden id="engine-progress" max="1" value="0"></progress>
+        <button id="engine-stop" hidden>분석 중지</button>
+        <p class="status" id="engine-status" role="status"></p>
+        <h3 id="engine-position">현재 장면</h3>
+        <dl><dt>평가 (백 기준)</dt><dd id="score"></dd><dt>추천 수</dt><dd id="best"></dd></dl>
+        <p class="hint">분석한 장면의 평가를 미리보기와 내보내기에 사용해요. 원본 PGN은 그대로 유지돼요.</p>
+        <button id="reset-engine" class="ghost">기보의 평가로 되돌리기</button>
+      </div>
     </section>
 
     <section class="panel" id="export-panel">
-      <h2>4. GIF 만들기</h2>
-      <div class="row gap center wrap">
+      <div class="row gap between wrap"><h2>내보내기</h2>
+      <div class="row gap center wrap export-controls">
+        <select id="format" aria-label="저장 형식"><option value="gif">GIF</option><option value="mp4">MP4 동영상</option><option value="webm">WebM 동영상</option></select>
         <button id="btn-make" class="primary big">GIF 생성</button>
-        <progress id="progress" max="1" value="0" hidden></progress>
-      </div>
-      <p class="status" id="make-status"></p>
+        <button id="cancel-make" hidden>중단</button>
+      </div></div>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <p class="status" id="make-status" role="status"></p>
       <div id="result" hidden>
         <img id="result-img" alt="생성된 GIF" />
+        <video id="result-video" hidden controls loop playsinline preload="metadata"></video>
         <a id="download" class="button primary" download="chess.gif">GIF 다운로드</a>
       </div>
     </section>
   </main>
 
   <footer>
-    기물: cburnett (GPLv2+ / CC BY-SA 3.0) · 파싱: chess.js · 인코딩: gifenc
+    기물: cburnett (GPLv2+ / CC BY-SA 3.0) · chess.js · gifenc · Mediabunny · <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2" target="_blank" rel="noopener">Stockfish.js</a> · <a href="/stockfish-license.txt">GPLv3</a>
   </footer>
   <script type="module" src="/src/main.js"></script>
 </body>

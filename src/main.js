@@ -1,5 +1,8 @@
 import { parsePgn } from './pgn.js';
-import { drawFrame, canvasSize, GLYPH_LIST, GLYPH_COLOR } from './render.js';
+import { canvasSize, GLYPH_LIST, GLYPH_COLOR, THEMES } from './render.js';
+import { frameStarts, loadMedia, paint, sceneAt, timeline } from './media.js';
+import { layerEditor } from './layers.js';
+import { analyze } from './engine.js';
 import { encodeGif, computeDelays } from './gif.js';
 import { PIECE_SVG } from './pieces.js';
 import { SAMPLES } from './samples.js';
@@ -20,7 +23,11 @@ let parsed = null;
 let cur = 0;
 let segments = [{ from: 1, to: 10, ms: 400 }];
 let playTimer = null;
+let elapsed = 0;
 let resultUrl = null;
+let cancelAnalysis = null;
+let exporting = false;
+let validPositionKey = '';
 
 const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -29,9 +36,10 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function opts() {
   const mode = el['eval-bar'].value;
   return {
+    light: $('light').value, dark: $('dark').value,
     size: clamp(int(el.size.value, 480), 200, 900),
     orientation: el.orientation.value,
-    showBar: mode === 'on' || (mode === 'auto' && !!parsed?.hasEval),
+    showBar: mode === 'on' || (mode === 'auto' && (parsed?.hasEval || parsed?.analyzed)),
     showGlyph: el['show-glyph'].checked,
     showCoords: el['show-coords'].checked,
   };
@@ -47,12 +55,97 @@ function currentDelays() {
   const { s, e } = range();
   const plies = [];
   for (let p = s - 1; p <= e; p++) plies.push(p);
-  return computeDelays(plies, segments, int(el.delay.value, 800),
-    int(el['first-delay'].value, 800), int(el['end-delay'].value, 2500));
+  return computeDelays(plies, segments, msValue(el.delay), msValue(el['first-delay']), msValue(el['end-delay']));
 }
+const msValue = input => clamp(Math.round(Number(input.value) / 100) * 100, 100, 655300);
+
+function openTool(id) {
+  for (const button of document.querySelectorAll('[data-panel]')) {
+    const active = button.dataset.panel === id;
+    button.setAttribute('aria-pressed', active);
+    $(button.dataset.panel).hidden = !active;
+  }
+}
+for (const button of document.querySelectorAll('[data-panel]')) {
+  button.onclick = () => openTool(button.dataset.panel);
+}
+function refreshTheme() {
+  THEMES.forEach(([,light,dark], i) => {
+    $('themes').children[i].setAttribute('aria-pressed', light === $('light').value && dark === $('dark').value);
+  });
+  renderPreview();
+}
+for (const [name, light, dark] of THEMES) {
+  const button = document.createElement('button');
+  button.style.setProperty('--light', light);
+  button.style.setProperty('--dark', dark);
+  button.append(document.createElement('span'), name);
+  button.onclick = () => {
+    $('light').value = light; $('dark').value = dark;
+    refreshTheme();
+  };
+  $('themes').append(button);
+}
+$('light').oninput = $('dark').oninput = refreshTheme;
+refreshTheme();
+
+function updateControls() {
+  const busy = !!cancelAnalysis || exporting;
+  for (const id of ['analyze-one', 'analyze-range', 'btn-make']) $(id).disabled = !parsed || busy;
+  $('reset-engine').disabled = busy || !parsed?.analyzed;
+  $('engine-stop').hidden = $('engine-progress').hidden = !cancelAnalysis;
+  $('depth').disabled = busy;
+  for (const id of ['add-text', 'add-image']) $(id).disabled = !parsed || exporting;
+}
+function startAnalysis(all) {
+  if (!parsed || cancelAnalysis || exporting) return;
+  stopPlay();
+  const {s, e} = range();
+  const states = all ? parsed.states.slice(s - 1, e + 1) : [parsed.states[cur]];
+  const status = $('engine-status');
+  $('engine-progress').value = 0;
+  status.textContent = '이 기기에서 엔진을 준비하고 있어요…';
+  try {
+    cancelAnalysis = analyze(states, Number($('depth').value), (state, score, best, count) => {
+      if (!state.analysis) state.originalEval = state.eval;
+      state.analysis = { best, depth: $('depth').value };
+      state.eval = score;
+      parsed.analyzed = true;
+      $('engine-progress').value = count / states.length;
+      status.textContent = `분석 중 · ${count} / ${states.length}장면`;
+      renderPreview();
+    }, (message, count) => {
+      cancelAnalysis = null;
+      status.textContent = `${message} · ${count} / ${states.length}장면`;
+      updateControls();
+    });
+  } catch { status.textContent = '이 브라우저에서 엔진을 시작하지 못했어요.'; }
+  updateControls();
+}
+$('analyze-one').onclick = () => startAnalysis(false);
+$('analyze-range').onclick = () => startAnalysis(true);
+$('engine-stop').onclick = () => cancelAnalysis?.();
+$('reset-engine').onclick = () => {
+  for (const state of parsed.states) {
+    if (state.analysis) state.eval = state.originalEval;
+    delete state.analysis;
+  }
+  parsed.analyzed = false;
+  $('engine-status').textContent = '기보의 평가로 되돌렸어요.';
+  updateControls();
+  renderPreview();
+};
 
 // ------------------------------------------------------------ 미리보기
 const pctx = el.preview.getContext('2d');
+const editor = layerEditor({ current: () => cur, total, seek: setCur, stop: stopPlay,
+  repaint: renderPreview, showTools: () => openTool('layer-tools'), board: el.preview });
+const assets = { glyphImages, layers: editor.layers };
+function paintPreview(o, starts) {
+  const scene = sceneAt(parsed.states[cur], o, assets, starts, elapsed);
+  editor.setBoxes(paint(pctx, scene, o, pieces));
+  return scene.next;
+}
 function renderPreview() {
   if (!parsed) return;
   const o = opts();
@@ -60,7 +153,7 @@ function renderPreview() {
   if (el.preview.width !== w || el.preview.height !== h) {
     el.preview.width = w; el.preview.height = h;
   }
-  drawFrame(pctx, parsed.states[cur], o, { pieces, glyphImages });
+  paintPreview(o, frameStarts(range().s - 1, currentDelays()));
   updateInfo();
   updateMovesHighlight();
 }
@@ -69,11 +162,19 @@ function updateInfo() {
   const st = parsed.states[cur];
   const frames = e - s + 2;
   const sec = currentDelays().reduce((a, b) => a + b, 0) / 1000;
-  const ev = st.eval ? ('mate' in st.eval ? ` · #${st.eval.mate}` : ` · eval ${(st.eval.cp / 100).toFixed(2)}`) : '';
+  const ev = st.eval ? ('mate' in st.eval ? `#${st.eval.mate}` : `${st.eval.cp > 0 ? '+' : ''}${(st.eval.cp / 100).toFixed(2)}`) : '';
+  const position = st.ply ? `${st.ply}/${total()}수 · ${st.san}${st.glyph ?? ''}` : '시작 위치';
+  $('position').textContent = position + (ev ? ` · ${ev}` : '');
+  $('engine-position').textContent = position + (st.analysis ? ` · 깊이 ${st.analysis.depth}` : '');
+  $('score').textContent = ev || '평가 없음';
+  $('best').textContent = st.analysis ? (st.analysis.best || '종료') : '분석 전';
+  el['glyph-select'].value = st.glyph ?? '';
+  el['glyph-select'].disabled = el['btn-set-glyph'].disabled = !cur;
   el['frame-info'].textContent =
-    `${st.ply}/${total()}수 ${st.san ?? '(시작 포지션)'}${st.glyph ?? ''}${ev}  |  구간 ${s}~${e} · ${frames}프레임 · 약 ${sec.toFixed(1)}초`;
+    `구간 ${s}~${e} · ${frames}장면 · ${sec.toFixed(1)}초`;
 }
 function setCur(i) {
+  elapsed = 0;
   cur = clamp(i, 0, total());
   el.scrub.value = cur;
   renderPreview();
@@ -88,14 +189,19 @@ function togglePlay() {
   if (!parsed) return;
   el['btn-play'].textContent = '⏸ 정지';
   const { s, e } = range();
-  let i = cur >= s - 1 && cur < e ? cur : s - 1;
+  setCur(cur >= s - 1 && cur < e ? cur : s - 1);
+  let since = performance.now();
   const tick = () => {
-    const { s: s2, e: e2 } = range();
-    if (i < s2 - 1 || i > e2) i = s2 - 1;
-    setCur(i);
-    const d = currentDelays()[i - (s2 - 1)] ?? 800;
-    i = i >= e2 ? s2 - 1 : i + 1;
-    playTimer = setTimeout(tick, d);
+    const { s, e } = range();
+    const delays = currentDelays();
+    const now = performance.now();
+    elapsed = Math.floor(now - since);
+    if (cur < s - 1 || cur > e || elapsed >= delays[cur - s + 1]) {
+      since = now;
+      setCur(cur < s - 1 || cur >= e ? s - 1 : cur + 1);
+    }
+    const next = paintPreview(opts(), frameStarts(s - 1, delays));
+    playTimer = setTimeout(tick, Math.min(next, delays[cur - s + 1] - elapsed));
   };
   tick();
 }
@@ -125,7 +231,7 @@ function updateMovesHighlight() {
     b.classList.toggle('inrange', p >= s && p <= e);
     b.classList.toggle('cur', p === cur);
     if (p === cur) {
-      const top = b.offsetTop - el.moves.offsetTop;
+      const top = b.offsetTop;
       if (top < el.moves.scrollTop || top > el.moves.scrollTop + el.moves.clientHeight - 24) {
         el.moves.scrollTop = top - el.moves.clientHeight / 2;
       }
@@ -135,35 +241,52 @@ function updateMovesHighlight() {
 
 // ------------------------------------------------------------ PGN 파싱
 function onPgnChange() {
+  clearTimeout(pgnTimer);
   stopPlay();
+  cancelAnalysis?.();
+  $('engine-status').textContent = '';
   const text = el.pgn.value.trim();
   const status = el['pgn-status'];
   if (!text) {
     parsed = null; status.textContent = ''; status.className = 'status';
-    el['btn-make'].disabled = true;
+    resetPreview();
     return;
   }
   try {
     const p = parsePgn(text);
     if (p.states.length < 2) throw new Error('수를 찾을 수 없습니다.');
+    const positionKey = p.states.map(state => state.fen).join('\n');
+    const sameOpening = validPositionKey && (validPositionKey === positionKey ||
+      validPositionKey.startsWith(positionKey + '\n') || positionKey.startsWith(validPositionKey + '\n'));
+    if (validPositionKey && !sameOpening) editor.reset();
+    if (!sameOpening || positionKey.length > validPositionKey.length) validPositionKey = positionKey;
     parsed = p;
     const t = total();
     status.className = 'status';
-    status.textContent = `${t}수 읽음` + (p.hasEval ? ' · eval 포함' : '') +
+    status.textContent = `${t}수` + (p.hasEval ? ' · 평가 포함' : '') +
       (p.headers.White ? ` · ${p.headers.White} vs ${p.headers.Black ?? '?'}` : '');
     el.start.max = el.end.max = t;
     el.start.value = 1;
     el.end.value = t;
     el.scrub.max = t;
-    el['btn-make'].disabled = false;
+    updateControls();
     buildMoves();
     setCur(0);
   } catch (err) {
     parsed = null;
     status.className = 'status err';
     status.textContent = err.message;
-    el['btn-make'].disabled = true;
+    resetPreview();
   }
+}
+function resetPreview() {
+  el.moves.replaceChildren();
+  pctx.clearRect(0, 0, el.preview.width, el.preview.height);
+  $('position').textContent = $('score').textContent = $('best').textContent = '';
+  $('engine-position').textContent = '현재 장면';
+  $('frame-info').textContent = 'PGN 기보를 입력해 주세요.';
+  $('glyph-select').disabled = $('btn-set-glyph').disabled = true;
+  updateControls();
 }
 let pgnTimer;
 el.pgn.addEventListener('input', () => { clearTimeout(pgnTimer); pgnTimer = setTimeout(onPgnChange, 250); });
@@ -177,6 +300,7 @@ el.moves.addEventListener('click', (ev) => {
 });
 el['btn-set-glyph'].addEventListener('click', () => {
   if (!parsed || cur === 0) return;
+  stopPlay();
   parsed.states[cur].glyph = el['glyph-select'].value || null;
   buildMoves();
   renderPreview();
@@ -201,10 +325,8 @@ el['btn-set-end'].addEventListener('click', () => {
 for (const id of ['start', 'end', 'delay', 'first-delay', 'end-delay']) {
   el[id].addEventListener('input', () => parsed && renderPreview());
   if (id.includes('delay')) {
-    el[id].min = '100';
-    el[id].step = '100';
     el[id].addEventListener('change', () => {
-      el[id].value = Math.max(100, Math.round(int(el[id].value, 100) / 100) * 100);
+      el[id].value = msValue(el[id]);
       parsed && renderPreview();
     });
   }
@@ -223,9 +345,10 @@ function renderSegments() {
       const i = document.createElement('input');
       i.type = 'number'; i.min = key === 'ms' ? 100 : 1; i.value = seg[key];
       i.step = key === 'ms' ? 100 : 1;
-      i.addEventListener('input', () => { seg[key] = int(i.value, seg[key]); parsed && renderPreview(); });
+      i.setAttribute('aria-label', { from: '구간 시작', to: '구간 끝', ms: '구간 속도 (ms)' }[key]);
+      i.addEventListener('input', () => { seg[key] = key === 'ms' ? msValue(i) : int(i.value, seg[key]); parsed && renderPreview(); });
       if (key === 'ms') i.addEventListener('change', () => {
-        seg.ms = Math.max(100, Math.round(int(i.value, 100) / 100) * 100);
+        seg.ms = msValue(i);
         i.value = seg.ms;
         parsed && renderPreview();
       });
@@ -257,7 +380,9 @@ function buildGlyphCells() {
     cell.className = 'gcell';
     const badge = document.createElement('div');
     badge.className = 'badge';
+    let thumbnail;
     const resetBadge = () => {
+      if (thumbnail) URL.revokeObjectURL(thumbnail);
       badge.style.backgroundImage = '';
       badge.style.background = GLYPH_COLOR[g];
       badge.textContent = g;
@@ -270,20 +395,23 @@ function buildGlyphCells() {
     label.append(file);
     const clear = document.createElement('button');
     clear.type = 'button'; clear.className = 'ghost'; clear.textContent = '✕'; clear.hidden = true;
-    file.addEventListener('change', () => {
+    file.setAttribute('aria-label', `${g} 기호 이미지`);
+    clear.setAttribute('aria-label', `${g} 기본 기호 복원`);
+    file.addEventListener('change', async () => {
       const f = file.files[0];
       if (!f) return;
-      const url = URL.createObjectURL(f);
-      const img = new Image();
-      img.onload = () => {
-        glyphImages[g] = img;
+      file.disabled = true;
+      $('glyph-error').textContent = '';
+      try {
+        glyphImages[g] = await loadMedia(f);
+        resetBadge();
+        thumbnail = URL.createObjectURL(f);
         badge.textContent = '';
-        badge.style.background = `center / cover url(${url})`;
+        badge.style.background = `center / cover url(${thumbnail})`;
         clear.hidden = false;
         parsed && renderPreview();
-      };
-      img.onerror = () => alert('이미지를 읽을 수 없습니다.');
-      img.src = url;
+      } catch (error) { $('glyph-error').textContent = error.message; }
+      finally { file.disabled = false; file.value = ''; }
     });
     clear.addEventListener('click', () => {
       delete glyphImages[g]; file.value = ''; resetBadge(); clear.hidden = true;
@@ -294,44 +422,75 @@ function buildGlyphCells() {
   }
 }
 
-// ------------------------------------------------------------ GIF 생성
+// ------------------------------------------------------------ 내보내기
+$('format').onchange = () => {
+  el['btn-make'].textContent = $('format').value === 'gif' ? 'GIF 생성' : '동영상 생성';
+};
 el['btn-make'].addEventListener('click', async () => {
-  if (!parsed) return;
+  if (!parsed || exporting || cancelAnalysis) return;
   stopPlay();
+  const format = $('format').value;
+  const isGif = format === 'gif';
+  const controller = new AbortController();
+  $('cancel-make').onclick = () => controller.abort();
   const { s, e } = range();
   const o = opts();
   const { w, h } = canvasSize(o.size, o.showBar);
-  const frames = parsed.states.slice(s - 1, e + 1);
+  const states = parsed.states.slice(s - 1, e + 1);
   const delays = currentDelays();
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
 
-  el['btn-make'].disabled = true;
+  exporting = true;
+  updateControls();
+  for (const panel of ['pgn-panel', 'preview-panel', 'options-panel']) $(panel).inert = true;
+  $('format').disabled = true;
+  $('cancel-make').hidden = false;
+  $('result-video').pause();
+  el.result.hidden = true;
   el.progress.hidden = false; el.progress.value = 0;
   el['make-status'].textContent = '생성 중…';
-  const t0 = performance.now();
   try {
-    const bytes = await encodeGif({
-      ctx, width: w, height: h, count: frames.length, delays,
-      draw: (i) => drawFrame(ctx, frames[i], o, { pieces, glyphImages }),
-      onProgress: (p) => { el.progress.value = p; },
-    });
+    const gifFrameCap = Math.min(1500, Math.floor(100_000_000 / (w * h)));
+    const frames = timeline(states, o, assets, delays, isGif ? gifFrameCap : 12000);
+    const draw = i => {
+      controller.signal.throwIfAborted();
+      paint(ctx, frames[i], o, pieces);
+    };
+    const onProgress = p => { el.progress.value = p; };
+    let blob;
+    if (isGif) {
+      const bytes = await encodeGif({ ctx, width: w, height: h, count: frames.length,
+        delays: frames.map(frame => frame.duration), draw, onProgress });
+      blob = new Blob([bytes], { type: 'image/gif' });
+    } else {
+      const { encodeVideo } = await import('./video.js');
+      blob = await encodeVideo({ format, canvas: cv, frames, draw, onProgress, signal: controller.signal });
+    }
+    controller.signal.throwIfAborted();
     if (resultUrl) URL.revokeObjectURL(resultUrl);
-    resultUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
-    el['result-img'].src = resultUrl;
+    resultUrl = URL.createObjectURL(blob);
+    el['result-img'].hidden = !isGif;
+    $('result-video').hidden = isGif;
+    $(isGif ? 'result-img' : 'result-video').src = resultUrl;
+    if (!isGif) $('result-video').load();
     el.download.href = resultUrl;
+    el.download.textContent = `${format === 'webm' ? 'WebM' : format.toUpperCase()} 다운로드`;
     const { White: wn, Black: bn } = parsed.headers;
-    el.download.download = (wn && bn ? `${wn}-vs-${bn}` : 'chess').replace(/[^\w가-힣-]+/g, '_') + '.gif';
+    el.download.download = (wn && bn ? `${wn}-vs-${bn}` : 'chess').replace(/[^\w가-힣-]+/g, '_') + '.' + format;
     el.result.hidden = false;
-    el['make-status'].textContent =
-      `${frames.length}프레임 · ${w}×${h} · ${(bytes.length / 1024).toFixed(0)}KB · ${((performance.now() - t0) / 1000).toFixed(1)}초`;
+    const duration = delays.reduce((n, d) => n + d, 0) / 1000;
+    el['make-status'].textContent = `${states.length}장면 · ${duration.toFixed(1)}초 · ${isGif ? w : w+w%2}×${isGif ? h : h+h%2} · ${Math.ceil(blob.size/1024)}KB`;
   } catch (err) {
-    console.error(err);
-    el['make-status'].textContent = `실패: ${err.message}`;
+    el['make-status'].textContent = controller.signal.aborted ? '생성을 중단했어요.' : `생성 실패: ${err.message}`;
   } finally {
+    exporting = false;
+    for (const panel of ['pgn-panel', 'preview-panel', 'options-panel']) $(panel).inert = false;
+    $('format').disabled = false;
+    $('cancel-make').hidden = true;
     el.progress.hidden = true;
-    el['btn-make'].disabled = false;
+    updateControls();
   }
 });
 
