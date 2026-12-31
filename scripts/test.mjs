@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { parsePgn } from '../src/pgn.js';
 import { drawFrame, canvasSize, GLYPH_LIST } from '../src/render.js';
 import { encodeGif, computeDelays } from '../src/gif.js';
+import { inspectGif } from '../src/media.js';
 import { PIECE_SVG } from '../src/pieces.js';
 
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };
@@ -26,6 +27,22 @@ assert(p2.states[11].glyph === '!' && p2.states[11].eval.cp === 164, 'exclamatio
 let threw = false; try { parsePgn('1. e4 e5 2. Ke4'); } catch { threw = true; }
 assert(threw, 'invalid move throws');
 console.log('parser OK');
+
+// 1b) GIF header preflight runs before the third-party decoder allocates frame objects.
+function gifFixture(frameCount, width = 1, height = 1) {
+  const bytes = [...Buffer.from('GIF89a'), width & 255, width >> 8, height & 255, height >> 8, 0, 0, 0];
+  for (let i = 0; i < frameCount; i++) bytes.push(0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0, 0);
+  bytes.push(0x3b);
+  return Uint8Array.from(bytes).buffer;
+}
+assert(inspectGif(gifFixture(2)).frames === 2, 'GIF block count');
+let oversizedGif = false;
+try { inspectGif(gifFixture(1001)); } catch { oversizedGif = true; }
+assert(oversizedGif, 'GIF frame cap before decoding');
+let hugeGif = false;
+try { inspectGif(gifFixture(1, 3000, 3000)); } catch { hugeGif = true; }
+assert(hugeGif, 'GIF pixel cap before decoding');
+console.log('GIF input limits OK');
 
 // 2) 렌더 + GIF
 const pieces = {};

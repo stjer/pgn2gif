@@ -462,7 +462,7 @@ el['btn-make'].addEventListener('click', async () => {
     let blob;
     if (isGif) {
       const bytes = await encodeGif({ ctx, width: w, height: h, count: frames.length,
-        delays: frames.map(frame => frame.duration), draw, onProgress });
+        delays: frames.map(frame => frame.duration), draw, onProgress, signal: controller.signal });
       blob = new Blob([bytes], { type: 'image/gif' });
     } else {
       const { encodeVideo } = await import('./video.js');
