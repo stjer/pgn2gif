@@ -7,7 +7,10 @@ const { GIFEncoder, quantize, applyPalette } = gifenc.GIFEncoder ? gifenc : gife
  * 프레임별 256색 팔레트로 GIF 인코딩.
  * draw(i): ctx에 i번째 프레임을 그린다. delays[i]: ms.
  */
-export async function encodeGif({ ctx, width, height, count, draw, delays, onProgress }) {
+export async function encodeGif({ ctx, width, height, count, draw, delays, onProgress, signal }) {
+  if (typeof Worker !== 'undefined') {
+    return encodeGifInWorker({ ctx, width, height, count, draw, delays, onProgress, signal });
+  }
   const gif = GIFEncoder();
   for (let i = 0; i < count; i++) {
     draw(i);
@@ -20,6 +23,54 @@ export async function encodeGif({ ctx, width, height, count, draw, delays, onPro
   }
   gif.finish();
   return gif.bytes();
+}
+
+async function encodeGifInWorker({ ctx, width, height, count, draw, delays, onProgress, signal }) {
+  signal?.throwIfAborted();
+  const worker = new Worker(new URL('./gif-encoder.worker.js', import.meta.url), { type: 'module' });
+  let cancelPending;
+  const abort = () => {
+    worker.terminate();
+    cancelPending?.(signal.reason ?? new DOMException('중단했어요.', 'AbortError'));
+  };
+  function request(message, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+        cancelPending = null;
+      };
+      const onMessage = ({ data }) => {
+        cleanup();
+        if (data.type === 'error') reject(new Error(data.message));
+        else resolve(data);
+      };
+      const onError = () => { cleanup(); reject(new Error('GIF 작업을 완료하지 못했어요.')); };
+      cancelPending = error => { cleanup(); reject(error); };
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      try { worker.postMessage(message, transfer); }
+      catch (error) { cleanup(); reject(error); }
+    });
+  }
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    await request({ type: 'start' });
+    for (let i = 0; i < count; i++) {
+      signal?.throwIfAborted();
+      draw(i);
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      await request({ type: 'frame', pixels: pixels.buffer, width, height, delay: delays[i] }, [pixels.buffer]);
+      onProgress?.((i + 1) / count);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    signal?.throwIfAborted();
+    const { result } = await request({ type: 'finish' });
+    return new Uint8Array(result);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    worker.terminate();
+  }
 }
 
 /** 구간별 delay 계산 */

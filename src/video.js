@@ -5,6 +5,10 @@ export async function encodeVideo({ format, canvas, frames, draw, onProgress, si
   const mp4 = format === 'mp4';
   const width = canvas.width + canvas.width % 2, height = canvas.height + canvas.height % 2;
   const bitrate = Math.max(2000000, width * height * 8);
+  const estimatedBytes = bitrate * frames.reduce((total, frame) => total + frame.duration, 0) / 8000;
+  if (estimatedBytes > 120 * 1024 * 1024) {
+    throw new Error('예상 동영상 크기가 120MB를 넘어요. 구간이나 보드 크기를 줄여 주세요.');
+  }
   const config = { width, height, bitrate };
   let codec = mp4 ? 'avc' : 'vp9';
   if (!await canEncodeVideo(codec, config)) {
